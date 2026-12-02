@@ -719,6 +719,11 @@ public class MTLineDisplay : MTDisplay {
     public var inner:MTMathListDisplay?
     var lineShiftUp:CGFloat=0
     var lineThickness:CGFloat=0
+    // Over-arrows (MTOverArrow): which ends carry a head, and the head's length; nil = a plain rule.
+    var arrowDirection: MTOverArrowDirection? = nil
+    var arrowHeadSize: CGFloat = 0
+    static let arrowHeadEm: CGFloat = 0.16
+    static let arrowHalfHeadEm: CGFloat = 0.08
     
     init(withInner inner:MTMathListDisplay?, position:CGPoint, range:NSRange) {
         super.init()
@@ -759,6 +764,24 @@ public class MTLineDisplay : MTDisplay {
         context.move(to: lineStart)
         context.addLine(to: lineEnd)
         context.strokePath()
+
+        if let direction = arrowDirection {
+            // Open arrowheads: two barbs back from the tip, line cap round so they join the shaft cleanly.
+            let rise = arrowHeadSize * 0.5
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            if direction == .right || direction == .leftRight {
+                context.move(to: CGPointMake(lineEnd.x - arrowHeadSize, lineEnd.y + rise))
+                context.addLine(to: lineEnd)
+                context.addLine(to: CGPointMake(lineEnd.x - arrowHeadSize, lineEnd.y - rise))
+            }
+            if direction == .left || direction == .leftRight {
+                context.move(to: CGPointMake(lineStart.x + arrowHeadSize, lineStart.y + rise))
+                context.addLine(to: lineStart)
+                context.addLine(to: CGPointMake(lineStart.x + arrowHeadSize, lineStart.y - rise))
+            }
+            context.strokePath()
+        }
         
         context.restoreGState();
     }

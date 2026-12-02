@@ -1447,6 +1447,15 @@ public class MTTypesetter {
         overDisplay.lineShiftUp = innerListDisplay!.ascent + styleFont.mathTable!.overbarVerticalGap;
         overDisplay.lineThickness = styleFont.mathTable!.underbarRuleThickness;
         overDisplay.ascent = innerListDisplay!.ascent + styleFont.mathTable!.overbarVerticalGap + styleFont.mathTable!.overbarRuleThickness + styleFont.mathTable!.overbarExtraAscender;
+        if let arrow = over as? MTOverArrow {
+            // Opt-in over-arrow: the shaft is the overbar, stretched to the body; the head(s) are drawn by the
+            // display and need room above and below the shaft.
+            let halfHead = styleFont.fontSize * MTLineDisplay.arrowHalfHeadEm
+            overDisplay.arrowDirection = arrow.direction
+            overDisplay.arrowHeadSize = styleFont.fontSize * MTLineDisplay.arrowHeadEm
+            overDisplay.lineShiftUp += halfHead
+            overDisplay.ascent += 2 * halfHead
+        }
         overDisplay.descent = innerListDisplay!.descent;
         overDisplay.width = innerListDisplay!.width;
         return overDisplay;

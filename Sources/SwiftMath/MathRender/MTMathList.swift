@@ -230,6 +230,7 @@ public class MTMathAtom: NSObject {
             case .underline:
                 return MTUnderLine(self as? MTUnderLine)
             case .overline:
+                if let arrow = self as? MTOverArrow { return MTOverArrow(arrow) }
                 return MTOverLine(self as? MTOverLine)
             case .accent:
                 return MTAccent(self as? MTAccent)
@@ -529,6 +530,35 @@ public class MTOverLine: MTMathAtom {
     override public init() {
         super.init()
         self.type = .overline
+    }
+}
+
+// MARK: - MTOverArrow
+/// Which ends of an `MTOverArrow` carry an arrowhead.
+public enum MTOverArrowDirection: Int {
+    case left, right, leftRight
+}
+
+/** An atom with an arrow over the contained math list, stretching to the list's width
+ (`\overleftarrow`, `\overrightarrow`, `\overleftrightarrow`). An opt-in subclass of
+ `MTOverLine`: nothing existing creates one, so every other atom typesets as before. */
+public class MTOverArrow: MTOverLine {
+    public var direction: MTOverArrowDirection = .right
+
+    override public var finalized: MTMathAtom {
+        let copy = MTOverArrow(self)
+        copy.innerList = copy.innerList?.finalized
+        return copy
+    }
+
+    init(_ arrow: MTOverArrow) {
+        super.init(arrow)
+        self.direction = arrow.direction
+    }
+
+    public init(direction: MTOverArrowDirection) {
+        super.init()
+        self.direction = direction
     }
 }
 
