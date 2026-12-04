@@ -185,6 +185,14 @@ public class MTMathAtom: NSObject {
     /// MathWright patch (opt-in): extra space, in math units (mu), typeset before this atom on top of the
     /// inter-element spacing table, converted at the style the atom is set in. Default 0 = upstream output.
     public var leadingSpaceMu: CGFloat = 0
+
+    /// MathWright patch (opt-in): an ordinary glyph atom spaced as TeX's Inner class (`\cdots`, `\ldots` are
+    /// `\mathinner`) and drawn as an ordinary glyph - a plain `.inner` atom must be an `MTInner`. Default false.
+    public var spacesAsInner = false
+
+    /// MathWright patch (opt-in): an ordinary atom drawn as a superscript of whatever precedes it - a prime typed as
+    /// its own character (`x′` = `x^{\prime}`) - while staying one atom with its own index range. Default false.
+    public var drawsAsSuperscript = false
     
     /// The index range in the MTMathList this MTMathAtom tracks. This is used by the finalizing and preprocessing steps
     /// which fuse MTMathAtoms to track the position of the current MTMathAtom in the original list.
@@ -202,6 +210,8 @@ public class MTMathAtom: NSObject {
         self.type = atom.type
         self.nucleus = atom.nucleus
         self.leadingSpaceMu = atom.leadingSpaceMu
+        self.spacesAsInner = atom.spacesAsInner
+        self.drawsAsSuperscript = atom.drawsAsSuperscript
         self.subScript = MTMathList(atom.subScript)
         self.superScript = MTMathList(atom.superScript)
         self.indexRange = atom.indexRange

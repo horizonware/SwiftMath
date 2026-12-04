@@ -425,8 +425,11 @@ public class MTTypesetter {
                 // This is Rule 14 to merge ordinary characters.
                 // combine ordinary atoms together
                 // MathWright patch: an atom asking for leading space keeps its own run, so the gap is not lost in the fuse.
+                // MathWright patch: an inner-spaced glyph keeps its own run, and a raised (superscript) atom fuses only
+                // with the raised atom before it, so `x′′` draws as one script run of two atoms.
                 if prevNode != nil && prevNode.type == .ordinary && prevNode.subScript == nil && prevNode.superScript == nil
-                    && atom.leadingSpaceMu == 0 {
+                    && atom.leadingSpaceMu == 0 && !atom.spacesAsInner && !prevNode.spacesAsInner
+                    && atom.drawsAsSuperscript == prevNode.drawsAsSuperscript {
                     prevNode.fuse(with: atom)
                     // skip the current node, we are done here.
                     continue
@@ -459,10 +462,15 @@ public class MTTypesetter {
         return atom.leadingSpaceMu * styleFont.mathTable!.muUnit
     }
 
+    /// MathWright patch: the class an atom is SPACED as - Inner for an opt-in inner-spaced glyph.
+    func spacingType(of atom:MTMathAtom) -> MTMathAtomType {
+        atom.spacesAsInner && atom.type == .ordinary ? .inner : atom.type
+    }
+
     func addInterElementSpace(_ prevNode:MTMathAtom?, currentType type:MTMathAtomType, atom:MTMathAtom? = nil) {
         var interElementSpace = CGFloat(0)
         if prevNode != nil {
-            interElementSpace = getInterElementSpace(prevNode!.type, right:type)
+            interElementSpace = getInterElementSpace(spacingType(of: prevNode!), right:type)
         } else if self.spaced {
             // For the first atom of a spaced list, treat it as if it is preceded by an open.
             interElementSpace = getInterElementSpace(.open, right:type)
@@ -532,7 +540,7 @@ public class MTTypesetter {
                     if prevNode != nil {
                         let subDisplay: MTDisplay = display!.subDisplays[0]
                         let subDisplayAtom = (subDisplay as? MTCTLineDisplay)!.atoms[0]
-                        let interElementSpace = self.getInterElementSpace(prevNode!.type, right:subDisplayAtom.type)
+                        let interElementSpace = self.getInterElementSpace(spacingType(of: prevNode!), right:subDisplayAtom.type)
                         if currentLine.length > 0 {
                             if interElementSpace > 0 {
                                 // add a kerning of that space to the previous character
@@ -706,12 +714,18 @@ public class MTTypesetter {
                 case .ordinary, .binaryOperator, .relation, .open, .close, .placeholder, .punctuation:
                     // the rendering for all the rest is pretty similar
                     // All we need is render the character and set the interelement space.
+                    if atom.drawsAsSuperscript && atom.type == .ordinary {
+                        // MathWright patch: a raised atom is a superscript of what precedes it - no space before it.
+                        self.addRaisedAtom(atom, after:prevNode)
+                        break
+                    }
                     if prevNode == nil {
                         // First atom of the list: only the opt-in leading space applies (MathWright patch).
                         currentPosition.x += leadingSpace(of: atom)
                     }
                     if prevNode != nil {
-                        let interElementSpace = self.getInterElementSpace(prevNode!.type, right:atom.type) + leadingSpace(of: atom)
+                        let interElementSpace = self.getInterElementSpace(spacingType(of: prevNode!), right:spacingType(of: atom))
+                            + leadingSpace(of: atom)
                         if currentLine.length > 0 {
                             if interElementSpace > 0 {
                                 // add a kerning of that space to the previous character
@@ -765,7 +779,7 @@ public class MTTypesetter {
                         self.makeScripts(atom, display:line, index:UInt(NSMaxRange(atom.indexRange) - 1), delta:delta)
                     }
             } // switch
-            lastType = atom.type
+            lastType = spacingType(of: atom)
             prevNode = atom
         } // node loop
         if currentLine.length > 0 {
@@ -779,6 +793,42 @@ public class MTTypesetter {
         }
     }
     
+    /// MathWright patch (opt-in `drawsAsSuperscript`): draw `atom` at script size, raised exactly as `makeScripts`
+    /// raises a superscript on the display before it (`x′` = `x^{\prime}`), as its own line with the atom's index range.
+    func addRaisedAtom(_ atom:MTMathAtom, after prevNode:MTMathAtom?) {
+        let base: MTDisplay? = currentLine.length > 0 ? self.addDisplayLine() : displayAtoms.last
+        if let prev = prevNode, base is MTCTLineDisplay, !prev.nucleus.isEmpty,
+           prev.subScript == nil, prev.superScript == nil {
+            // The italic correction of the base's last character, as makeScripts adds it.
+            let index = prev.nucleus.index(before: prev.nucleus.endIndex)
+            let glyph = self.findGlyphForCharacterAtIndex(index, inString:prev.nucleus)
+            let delta = styleFont.mathTable!.getItalicCorrection(glyph)
+            if delta > 0 { currentPosition.x += delta }
+        }
+        let scriptFont = font.copy(withSize: Self.getStyleSize(self.scriptStyle(), font:font))
+        var shiftUp = CGFloat(0)
+        if let base = base, !(base is MTCTLineDisplay) {
+            shiftUp = base.ascent - scriptFont.mathTable!.superscriptBaselineDropMax
+        }
+        let text = NSMutableAttributedString(string:atom.nucleus)
+        text.addAttribute(kCTFontAttributeName as NSAttributedString.Key, value:scriptFont.ctFont as Any,
+                          range:NSMakeRange(0, text.length))
+        let atoms = atom.fusedAtoms.isEmpty ? [atom] : atom.fusedAtoms
+        let display = MTCTLineDisplay(withString:text, position:currentPosition, range:atom.indexRange,
+                                      font:scriptFont, atoms:atoms)
+        shiftUp = fmax(shiftUp, self.superScriptShiftUp())
+        shiftUp = fmax(shiftUp, display.descent + styleFont.mathTable!.superscriptBottomMin)
+        display.position = CGPointMake(currentPosition.x, currentPosition.y + shiftUp)
+        base?.hasScript = true
+        displayAtoms.append(display)
+        currentPosition.x += display.width
+        if atom.subScript != nil || atom.superScript != nil {
+            self.makeScripts(atom, display:display, index:UInt(NSMaxRange(atom.indexRange) - 1), delta:0)
+        } else {
+            currentPosition.x += styleFont.mathTable!.spaceAfterScript
+        }
+    }
+
     @discardableResult
     func addDisplayLine() -> MTCTLineDisplay? {
         // add the font
