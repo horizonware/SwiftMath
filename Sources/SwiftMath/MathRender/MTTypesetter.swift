@@ -424,7 +424,9 @@ public class MTTypesetter {
             if atom.type == .ordinary {
                 // This is Rule 14 to merge ordinary characters.
                 // combine ordinary atoms together
-                if prevNode != nil && prevNode.type == .ordinary && prevNode.subScript == nil && prevNode.superScript == nil {
+                // MathWright patch: an atom asking for leading space keeps its own run, so the gap is not lost in the fuse.
+                if prevNode != nil && prevNode.type == .ordinary && prevNode.subScript == nil && prevNode.superScript == nil
+                    && atom.leadingSpaceMu == 0 {
                     prevNode.fuse(with: atom)
                     // skip the current node, we are done here.
                     continue
@@ -451,7 +453,13 @@ public class MTTypesetter {
         }
     }
     
-    func addInterElementSpace(_ prevNode:MTMathAtom?, currentType type:MTMathAtomType) {
+    /// MathWright patch: the atom's opt-in leading space in points, at the current style's mu.
+    func leadingSpace(of atom:MTMathAtom?) -> CGFloat {
+        guard let atom = atom, atom.leadingSpaceMu != 0 else { return 0 }
+        return atom.leadingSpaceMu * styleFont.mathTable!.muUnit
+    }
+
+    func addInterElementSpace(_ prevNode:MTMathAtom?, currentType type:MTMathAtomType, atom:MTMathAtom? = nil) {
         var interElementSpace = CGFloat(0)
         if prevNode != nil {
             interElementSpace = getInterElementSpace(prevNode!.type, right:type)
@@ -459,7 +467,7 @@ public class MTTypesetter {
             // For the first atom of a spaced list, treat it as if it is preceded by an open.
             interElementSpace = getInterElementSpace(.open, right:type)
         }
-        self.currentPosition.x += interElementSpace
+        self.currentPosition.x += interElementSpace + leadingSpace(of: atom)
     }
     
     func createDisplayAtoms(_ preprocessed:[MTMathAtom]) {
@@ -562,7 +570,7 @@ public class MTTypesetter {
                     }
                     let rad = atom as! MTRadical
                     // Radicals are considered as Ord in rule 16.
-                    self.addInterElementSpace(prevNode, currentType:.ordinary)
+                    self.addInterElementSpace(prevNode, currentType:.ordinary, atom:atom)
                     let displayRad = self.makeRadical(rad.radicand, range:rad.indexRange)
                     if rad.degree != nil {
                         // add the degree to the radical
@@ -585,7 +593,7 @@ public class MTTypesetter {
                         self.addDisplayLine()
                     }
                     let frac = atom as! MTFraction?
-                    self.addInterElementSpace(prevNode, currentType:atom.type)
+                    self.addInterElementSpace(prevNode, currentType:atom.type, atom:atom)
                     let display = self.makeFraction(frac)
                     displayAtoms.append(display!)
                     currentPosition.x += display!.width;
@@ -599,7 +607,7 @@ public class MTTypesetter {
                     if currentLine.length > 0 {
                         self.addDisplayLine()
                     }
-                    self.addInterElementSpace(prevNode, currentType:atom.type)
+                    self.addInterElementSpace(prevNode, currentType:atom.type, atom:atom)
                     let op = atom as! MTLargeOperator?
                     let display = self.makeLargeOp(op)
                     displayAtoms.append(display!)
@@ -609,7 +617,7 @@ public class MTTypesetter {
                     if currentLine.length > 0 {
                         self.addDisplayLine()
                     }
-                    self.addInterElementSpace(prevNode, currentType:atom.type)
+                    self.addInterElementSpace(prevNode, currentType:atom.type, atom:atom)
                     let inner =  atom as! MTInner?
                     var display : MTDisplay? = nil
                     if inner!.leftBoundary != nil || inner!.rightBoundary != nil {
@@ -631,7 +639,7 @@ public class MTTypesetter {
                         self.addDisplayLine()
                     }
                     // Underline is considered as Ord in rule 16.
-                    self.addInterElementSpace(prevNode, currentType:.ordinary)
+                    self.addInterElementSpace(prevNode, currentType:.ordinary, atom:atom)
                     atom.type = .ordinary;
                     
                     let under = atom as! MTUnderLine?
@@ -649,7 +657,7 @@ public class MTTypesetter {
                         self.addDisplayLine()
                     }
                     // Overline is considered as Ord in rule 16.
-                    self.addInterElementSpace(prevNode, currentType:.ordinary)
+                    self.addInterElementSpace(prevNode, currentType:.ordinary, atom:atom)
                     atom.type = .ordinary;
                     
                     let over = atom as! MTOverLine?
@@ -667,7 +675,7 @@ public class MTTypesetter {
                         self.addDisplayLine()
                     }
                     // Accent is considered as Ord in rule 16.
-                    self.addInterElementSpace(prevNode, currentType:.ordinary)
+                    self.addInterElementSpace(prevNode, currentType:.ordinary, atom:atom)
                     atom.type = .ordinary;
                     
                     let accent = atom as! MTAccent?
@@ -686,7 +694,7 @@ public class MTTypesetter {
                         self.addDisplayLine()
                     }
                     // We will consider tables as inner
-                    self.addInterElementSpace(prevNode, currentType:.inner)
+                    self.addInterElementSpace(prevNode, currentType:.inner, atom:atom)
                     atom.type = .inner;
                     
                     let table = atom as! MTMathTable?
@@ -698,8 +706,12 @@ public class MTTypesetter {
                 case .ordinary, .binaryOperator, .relation, .open, .close, .placeholder, .punctuation:
                     // the rendering for all the rest is pretty similar
                     // All we need is render the character and set the interelement space.
+                    if prevNode == nil {
+                        // First atom of the list: only the opt-in leading space applies (MathWright patch).
+                        currentPosition.x += leadingSpace(of: atom)
+                    }
                     if prevNode != nil {
-                        let interElementSpace = self.getInterElementSpace(prevNode!.type, right:atom.type)
+                        let interElementSpace = self.getInterElementSpace(prevNode!.type, right:atom.type) + leadingSpace(of: atom)
                         if currentLine.length > 0 {
                             if interElementSpace > 0 {
                                 // add a kerning of that space to the previous character

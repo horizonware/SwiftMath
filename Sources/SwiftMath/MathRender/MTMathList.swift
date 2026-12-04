@@ -181,6 +181,10 @@ public class MTMathAtom: NSObject {
     
     /** The nucleus of the atom. */
     public var nucleus: String = ""
+
+    /// MathWright patch (opt-in): extra space, in math units (mu), typeset before this atom on top of the
+    /// inter-element spacing table, converted at the style the atom is set in. Default 0 = upstream output.
+    public var leadingSpaceMu: CGFloat = 0
     
     /// The index range in the MTMathList this MTMathAtom tracks. This is used by the finalizing and preprocessing steps
     /// which fuse MTMathAtoms to track the position of the current MTMathAtom in the original list.
@@ -197,6 +201,7 @@ public class MTMathAtom: NSObject {
         guard let atom = atom else { return }
         self.type = atom.type
         self.nucleus = atom.nucleus
+        self.leadingSpaceMu = atom.leadingSpaceMu
         self.subScript = MTMathList(atom.subScript)
         self.superScript = MTMathList(atom.superScript)
         self.indexRange = atom.indexRange
